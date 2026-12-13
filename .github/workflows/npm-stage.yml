@@ -1,0 +1,66 @@
+name: Stage to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version increment'
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.repository == 'Borewit/readable-web-to-node-stream' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          # No registry-url or NODE_AUTH_TOKEN: npm authenticates through OIDC.
+
+      - name: Check branch, bump version and create local release commit and tag
+        uses: Borewit/npm-trusted-publish/prepare@v0.1.1
+        with:
+          increment: ${{ inputs.version }}
+          git-user-name: Borewit
+          git-user-email: Borewit@users.noreply.github.com
+
+      - name: Enable Corepack
+        run: |
+          npm install --global corepack
+          corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build package
+        run: yarn build
+
+      - name: Test package
+        run: yarn test
+
+      - name: Stage to npm with OIDC, then push release commit and tag
+        uses: Borewit/npm-trusted-publish@v0.1.1
+        with:
+          mode: stage
+          npm-user: borewit
